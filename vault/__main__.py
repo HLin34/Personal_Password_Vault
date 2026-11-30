@@ -9,8 +9,8 @@ from .core import load_vault, save_vault
 def main() -> None:
     records = {
         "entries": [
-            {"folder": "銀行", "title": "示範銀行", "password": "fictional-bank-01"},
-            {"folder": "網課", "title": "示範課程", "password": "fictional-course-02"},
+            {"folder": "Bank", "title": "Demo Bank", "password": "fictional-bank-01"},
+            {"folder": "Online Courses", "title": "Demo Course", "password": "fictional-course-02"},
         ]
     }
     demo_password = "demo-only-master-passphrase"
