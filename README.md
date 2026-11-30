@@ -51,3 +51,30 @@ The tests cover Unicode round trips, a fresh salt and nonce for each encryption,
 - Decrypted data is held in Python process memory. Use this prototype with fictional credentials only.
 
 [Argon2id documentation](https://argon2-cffi.readthedocs.io/en/25.1.0/api.html#argon2.low_level.hash_secret_raw) · [AES-GCM documentation](https://cryptography.io/en/stable/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM)
+
+## Use the interactive commands
+
+Run these commands in a PowerShell terminal from the project folder. Use a fictional master password and fictional entry passwords. The CLI prompts for passwords with hidden input. Each command opens the chosen file independently.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -m vault --file practice.vault init
+& $python -m vault --file practice.vault add --title 'Demo Bank' --folder 'Bank' --username 'fake-user'
+& $python -m vault --file practice.vault list --folder 'Bank'
+```
+
+Copy the entry ID from the list and replace the placeholder below.
+
+```powershell
+$id = '<entry ID>'
+& $python -m vault --file practice.vault show $id
+& $python -m vault --file practice.vault edit $id --folder 'Online Courses'
+& $python -m vault --file practice.vault list --folder 'Online Courses'
+& $python -m vault --file practice.vault delete $id
+```
+
+- Use `show --reveal` to print the entry password in the terminal, where it can remain visible in scrollback.
+- Use `edit --change-password` to replace the entry password through hidden prompts.
+- Deletion requires confirmation. The `init` command refuses to overwrite an existing vault.
+- `--file` comes before the command and accepts paths ending in `.vault`. If omitted, commands use `demo.vault`. Running `python -m vault` without arguments still runs the temporary phase-one demo.
+- CLI writes use a sibling `.vault.lock` file. If a process exits unexpectedly and leaves a lock behind, remove that lock only after checking that no command is still writing to its vault.

@@ -1,8 +1,10 @@
 """Run a round trip using fictional data in a temporary directory."""
 
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .cli import run
 from .core import load_vault, save_vault
 
 
@@ -24,4 +26,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1:
+        run(sys.argv[1:])
+    else:
+        main()
