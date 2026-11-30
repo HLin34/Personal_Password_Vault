@@ -4,7 +4,7 @@ import secrets
 import string
 from contextlib import contextmanager
 
-from .core import VaultError
+from .core import VaultError, decrypt_vault, read_vault_bytes, write_vault_bytes
 
 FIELDS = ("title", "folder", "username")
 PASSWORD_ALPHABET = string.ascii_letters + string.digits + "!@#$%&*+-=?"
@@ -52,3 +52,29 @@ def vault_path(path):
     if path.suffix != ".vault":
         raise VaultError("Vault files must use the .vault extension.")
     return path
+
+
+def backup_vault(source, target, password):
+    """Verify a vault and save its encrypted bytes to a new file."""
+    if source == target:
+        raise VaultError("Vault and backup must use different files.")
+    with write_lock(target):
+        if target.exists() or target.is_symlink():
+            raise VaultError("Backup file already exists.")
+        blob = read_vault_bytes(source)
+        vault_entries(decrypt_vault(blob, password))
+        write_vault_bytes(target, blob)
+
+
+def restore_vault(source, target, password, confirm_replace):
+    """Validate a backup before asking to replace an existing file."""
+    if source == target:
+        raise VaultError("Vault and backup must use different files.")
+    blob = read_vault_bytes(source)
+    data = decrypt_vault(blob, password)
+    vault_entries(data)
+    with write_lock(target):
+        if (target.exists() or target.is_symlink()) and not confirm_replace():
+            return None
+        write_vault_bytes(target, blob)
+    return blob, data

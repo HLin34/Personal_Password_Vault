@@ -113,6 +113,8 @@ From PowerShell in the project folder, launch the desktop window:
 .\.venv\Scripts\python.exe -m vault.desktop
 ```
 
-Choose **Open vault**, select an existing practice file such as `practice.vault`, and enter its fictional master password. If you need a new file, create it with the CLI's `init` command first.
+Choose **New vault** to create an empty vault. Pick a new `.vault` file and enter the fictional master password twice. Choose **Open vault** to unlock an existing practice file such as `practice.vault`.
 
 Use the **Folder** selector and **Search** together to narrow the list. Search matches titles, folder names, and usernames. Use **New entry** or **Edit selected** to open the form, then choose **Save entry** to write your changes to the encrypted vault. **Generate** fills the masked password field using the length in the form. Choose **Lock** to close the vault and clear the list. If a CLI command changes the file while it is open, reopen it before saving in the desktop window.
+
+Choose **Back up** while a vault is unlocked to save an encrypted copy to a new `.vault` file. To recover it, choose **Restore backup**, select the backup, and choose where to restore it. Enter the backup's master password. The desktop opens the restored vault after saving. If the destination already exists, the app asks for confirmation before replacing all its entries. To try restoration without changing your practice vault, choose a new destination such as `restored-practice.vault`.

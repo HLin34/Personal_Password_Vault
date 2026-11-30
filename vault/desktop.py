@@ -6,7 +6,11 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from uuid import uuid4
 
 from .core import VaultError, decrypt_vault, encrypt_vault, read_vault_bytes, write_vault_bytes
-from .shared import FIELDS, generate_password, vault_entries, vault_path, write_lock
+from .shared import (
+    FIELDS, backup_vault, generate_password, restore_vault, vault_entries, vault_path, write_lock,
+)
+
+VAULT_FILE_TYPES = [("Vault files", "*.vault")]
 
 
 class EntryDialog(simpledialog.Dialog):
@@ -87,7 +91,13 @@ class VaultWindow:
         self.lock_button.pack(side="right")
         ttk.Button(heading, text="Open vault…", command=self.open_vault).pack(side="right", padx=8)
         self.summary = ttk.Label(page)
-        self.summary.pack(anchor="w", pady=(4, 16))
+        self.summary.pack(anchor="w", pady=(4, 8))
+        files = ttk.Frame(page)
+        files.pack(fill="x", pady=(0, 12))
+        ttk.Button(files, text="New vault…", command=self.new_vault).pack(side="left")
+        self.backup_button = ttk.Button(files, text="Back up…", command=self.back_up)
+        self.backup_button.pack(side="left", padx=8)
+        ttk.Button(files, text="Restore backup…", command=self.restore_backup).pack(side="left")
 
         controls = ttk.Frame(page)
         controls.pack(fill="x", pady=(0, 10))
@@ -131,6 +141,7 @@ class VaultWindow:
         self.data = {"entries": []}
         self.summary.configure(text="Open a .vault file containing fictional credentials.")
         self.lock_button.configure(state="disabled")
+        self.backup_button.configure(state="disabled")
         self.add_button.configure(state="disabled")
         self.search.configure(state="disabled")
         self.folder.configure(state="disabled", values=("All folders",))
@@ -143,7 +154,7 @@ class VaultWindow:
 
     def open_vault(self):
         selected = filedialog.askopenfilename(
-            parent=self.root, title="Open vault", filetypes=[("Vault files", "*.vault")]
+            parent=self.root, title="Open vault", filetypes=VAULT_FILE_TYPES
         )
         if not selected:
             return
@@ -157,15 +168,98 @@ class VaultWindow:
         except (OSError, ValueError, VaultError) as error:
             messagebox.showerror("Could not unlock vault", str(error), parent=self.root)
 
+    def choose_destination(self, title):
+        selected = filedialog.asksaveasfilename(
+            parent=self.root, title=title, defaultextension=".vault",
+            filetypes=VAULT_FILE_TYPES, confirmoverwrite=False,
+        )
+        return Path(selected) if selected else None
+
+    def new_vault(self):
+        selected = self.choose_destination("Create a new vault")
+        if selected is None:
+            return
+        title = "New vault"
+        try:
+            path = vault_path(selected)
+            if path.exists():
+                raise VaultError("Vault file already exists.")
+            password = simpledialog.askstring(title, "New master password", show="•", parent=self.root)
+            if password is None:
+                return
+            if not password:
+                raise VaultError("Master password cannot be empty.")
+            confirmation = simpledialog.askstring(title, "Confirm master password", show="•", parent=self.root)
+            if confirmation is None:
+                return
+            if password != confirmation:
+                raise VaultError("Passwords do not match.")
+            with write_lock(path):
+                if path.exists() or path.is_symlink():
+                    raise VaultError("Vault file already exists.")
+                data = {"entries": []}
+                blob = encrypt_vault(data, password)
+                write_vault_bytes(path, blob)
+            self.show_vault(path, password, blob, data)
+        except (OSError, ValueError, VaultError) as error:
+            messagebox.showerror("Could not create vault", str(error), parent=self.root)
+
+    def back_up(self):
+        if self.path is None:
+            return
+        target = self.choose_destination("Save an encrypted backup")
+        if target is None:
+            return
+        try:
+            backup_vault(self.path, vault_path(target), self.password)
+        except (OSError, ValueError, VaultError) as error:
+            messagebox.showerror("Could not back up vault", str(error), parent=self.root)
+        else:
+            messagebox.showinfo("Backup created", "The encrypted backup was saved.", parent=self.root)
+
+    def restore_backup(self):
+        source = filedialog.askopenfilename(
+            parent=self.root, title="Open an encrypted backup", filetypes=VAULT_FILE_TYPES
+        )
+        if not source:
+            return
+        target = self.choose_destination("Restore vault to")
+        if target is None:
+            return
+        password = simpledialog.askstring(
+            "Restore backup", "Backup master password", show="•", parent=self.root
+        )
+        if password is None:
+            return
+        try:
+            target = vault_path(target)
+
+            def confirm_replace():
+                return messagebox.askyesno(
+                    "Replace existing vault?",
+                    f"Replace {target.name} with the backup? All current entries in that file will be replaced.",
+                    default=messagebox.NO, parent=self.root,
+                )
+
+            restored = restore_vault(vault_path(Path(source)), target, password, confirm_replace)
+            if restored is not None:
+                self.show_vault(target, password, *restored)
+        except (OSError, ValueError, VaultError) as error:
+            messagebox.showerror("Could not restore vault", str(error), parent=self.root)
+
     def unlock(self, path, password):
         path = vault_path(path)
         blob = read_vault_bytes(path)
         data = decrypt_vault(blob, password)
         vault_entries(data)
+        self.show_vault(path, password, blob, data)
+
+    def show_vault(self, path, password, blob, data):
         self.lock()
         self.path, self.password, self.blob, self.data = path, password, blob, data
         self.summary.configure(text=path.name)
         self.lock_button.configure(state="normal")
+        self.backup_button.configure(state="normal")
         self.add_button.configure(state="normal")
         self.search.configure(state="normal")
         self.folder.configure(state="readonly")

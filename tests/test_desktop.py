@@ -94,3 +94,67 @@ def test_entry_form_generates_and_masks_password(window, monkeypatch):
     assert actions == ["•"]
     assert dialog.result["title"] == "Demo"
     assert dialog.result["password"] == "x" * 32
+
+def test_desktop_creates_new_vault_without_overwriting(window, tmp_path, monkeypatch):
+    path = tmp_path / "new.vault"
+    answers = iter(("fake-master", "different"))
+    errors = []
+    monkeypatch.setattr(desktop.filedialog, "asksaveasfilename", lambda **kwargs: str(path))
+    monkeypatch.setattr(desktop.simpledialog, "askstring", lambda *args, **kwargs: next(answers))
+    monkeypatch.setattr(desktop.messagebox, "showerror", lambda title, detail, **kwargs: errors.append(detail))
+
+    window.new_vault()
+    assert not path.exists()
+    assert errors == ["Passwords do not match."]
+
+    answers = iter(("fake-master", "fake-master"))
+    window.new_vault()
+    assert window.path == path
+    original = path.read_bytes()
+    assert load_vault(path, "fake-master") == {"entries": []}
+
+    window.new_vault()
+    assert errors[-1] == "Vault file already exists."
+    assert path.read_bytes() == original
+
+
+def test_desktop_backup_and_restore_keep_original_until_confirmed(window, tmp_path, monkeypatch):
+    path = tmp_path / "source.vault"
+    backup = tmp_path / "backup.vault"
+    target = tmp_path / "restored.vault"
+    password = "backup-demo-password"
+    save_vault(path, {"entries": []}, password)
+    window.unlock(path, password)
+    errors = []
+    monkeypatch.setattr(desktop.messagebox, "showerror", lambda title, detail, **kwargs: errors.append(detail))
+    monkeypatch.setattr(desktop.messagebox, "showinfo", lambda *args, **kwargs: None)
+    monkeypatch.setattr(desktop.filedialog, "asksaveasfilename", lambda **kwargs: str(backup))
+    window.back_up()
+    assert backup.read_bytes() == path.read_bytes()
+    window.back_up()
+    assert errors[-1] == "Backup file already exists."
+
+    old_data = {"entries": [], "marker": "keep until confirmed"}
+    save_vault(target, old_data, "target-demo-password")
+    original = target.read_bytes()
+    monkeypatch.setattr(desktop.filedialog, "askopenfilename", lambda **kwargs: str(backup))
+    monkeypatch.setattr(desktop.filedialog, "asksaveasfilename", lambda **kwargs: str(target))
+    monkeypatch.setattr(desktop.simpledialog, "askstring", lambda *args, **kwargs: "incorrect")
+    confirmations = []
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda *args, **kwargs: confirmations.append(True))
+    window.restore_backup()
+    assert "Wrong master password" in errors[-1]
+    assert target.read_bytes() == original
+    assert confirmations == []
+
+    monkeypatch.setattr(desktop.simpledialog, "askstring", lambda *args, **kwargs: password)
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda *args, **kwargs: False)
+    window.restore_backup()
+    assert target.read_bytes() == original
+    assert window.path == path
+
+    monkeypatch.setattr(desktop.messagebox, "askyesno", lambda *args, **kwargs: True)
+    window.restore_backup()
+    assert target.read_bytes() == backup.read_bytes()
+    assert window.path == target
+    assert window.password == password

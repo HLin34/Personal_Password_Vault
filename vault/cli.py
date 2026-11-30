@@ -7,15 +7,10 @@ from getpass import GetPassWarning, getpass
 from pathlib import Path
 from uuid import uuid4
 
-from .core import (
-    VaultError,
-    decrypt_vault,
-    load_vault,
-    read_vault_bytes,
-    save_vault,
-    write_vault_bytes,
+from .core import VaultError, load_vault, save_vault
+from .shared import (
+    FIELDS, backup_vault, generate_password, restore_vault, vault_entries, vault_path, write_lock,
 )
-from .shared import FIELDS, generate_password, vault_entries, vault_path, write_lock
 
 
 def _secret(prompt):
@@ -121,24 +116,20 @@ def _write(args, path):
 
 def _transfer(args, path):
     backup = vault_path(args.backup_file)
-    if backup == path:
-        raise VaultError("Vault and backup must use different files.")
-
-    restoring = args.command == "restore"
-    source, target = (backup, path) if restoring else (path, backup)
-    with write_lock(target):
-        exists = target.exists() or target.is_symlink()
-        if exists and not restoring:
+    if args.command == "backup":
+        if backup == path:
+            raise VaultError("Vault and backup must use different files.")
+        if backup.exists():
             raise VaultError("Backup file already exists.")
-        blob = read_vault_bytes(source)
-        prompt = "Backup master password: " if restoring else "Master password: "
-        vault_entries(decrypt_vault(blob, _secret(prompt)))
-        if restoring and exists:
-            if input("Replace the current vault with this backup? [y/N] ").strip().lower() != "y":
-                print("Restore cancelled.")
-                return
-        write_vault_bytes(target, blob)
-    print("Vault restored." if restoring else "Encrypted backup created.")
+        backup_vault(path, backup, _secret("Master password: "))
+        print("Encrypted backup created.")
+        return
+
+    def confirm_replace():
+        return input("Replace the current vault with this backup? [y/N] ").strip().lower() == "y"
+
+    result = restore_vault(backup, path, _secret("Backup master password: "), confirm_replace)
+    print("Vault restored." if result else "Restore cancelled.")
 
 
 def _parser():
