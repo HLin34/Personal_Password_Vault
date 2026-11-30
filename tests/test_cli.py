@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from vault import cli
+from vault import cli, shared
 from vault.core import VaultError, load_vault, save_vault
 
 MASTER = "fictional-master"
@@ -94,7 +94,7 @@ def test_legacy_entries_can_be_edited(invoke):
 
 def test_generate_on_add_and_edit_without_printing_password(invoke, capsys, monkeypatch):
     path, command = invoke
-    monkeypatch.setattr(cli.secrets, "choice", lambda alphabet: alphabet[0])
+    monkeypatch.setattr(shared.secrets, "choice", lambda alphabet: alphabet[0])
     command("init", secrets=(MASTER, MASTER))
     command("add", "--title", "Demo", "--generate")
     entry = load_vault(path, MASTER)["entries"][0]

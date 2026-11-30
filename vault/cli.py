@@ -2,10 +2,7 @@
 
 import argparse
 import json
-import secrets
-import string
 import warnings
-from contextlib import contextmanager
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 from uuid import uuid4
@@ -18,48 +15,13 @@ from .core import (
     save_vault,
     write_vault_bytes,
 )
-
-FIELDS = ("title", "folder", "username")
-PASSWORD_ALPHABET = string.ascii_letters + string.digits + "!@#$%&*+-=?"
+from .shared import FIELDS, generate_password, vault_entries, vault_path, write_lock
 
 
 def _secret(prompt):
     with warnings.catch_warnings():
         warnings.simplefilter("error", GetPassWarning)
         return getpass(prompt)
-
-
-@contextmanager
-def _write_lock(path):
-    lock = path.with_name(path.name + ".lock")
-    try:
-        with lock.open("x"):
-            pass
-    except FileExistsError:
-        raise VaultError("Vault is locked by another write.") from None
-    try:
-        yield
-    finally:
-        lock.unlink()
-
-
-def _entries(data):
-    entries = data.get("entries")
-    if not isinstance(entries, list):
-        raise VaultError("Invalid vault entries.")
-    ids = set()
-    for index, entry in enumerate(entries, start=1):
-        if not isinstance(entry, dict):
-            raise VaultError("Invalid vault entry.")
-        # Accept entries created with the phase-one example structure.
-        entry.setdefault("id", f"legacy-{index}")
-        entry.setdefault("username", "")
-        if any(not isinstance(entry.get(key), str) for key in (*FIELDS, "id", "password")):
-            raise VaultError("Invalid vault entry.")
-        if not entry["id"] or entry["id"] in ids:
-            raise VaultError("Invalid or duplicate vault entry ID.")
-        ids.add(entry["id"])
-    return entries
 
 
 def _find(entries, entry_id):
@@ -76,10 +38,6 @@ def _new_secret(prompt):
     if value != _secret("Confirm password: "):
         raise VaultError("Passwords do not match.")
     return value
-
-
-def _generated_password(length):
-    return "".join(secrets.choice(PASSWORD_ALPHABET) for _ in range(length))
 
 
 def _password_length(value):
@@ -105,7 +63,7 @@ def _print_entries(entries, show_password=False):
 
 
 def _read(args, path):
-    entries = _entries(load_vault(path, _secret("Master password: ")))
+    entries = vault_entries(load_vault(path, _secret("Master password: ")))
     if args.command == "show":
         _print_entries([_find(entries, args.id)], args.reveal)
     else:
@@ -126,7 +84,7 @@ def _write(args, path):
 
     password = _secret("Master password: ")
     data = load_vault(path, password)
-    entries = _entries(data)
+    entries = vault_entries(data)
     if args.command == "change-master-password":
         new_password = _new_secret("New master password: ")
         if new_password == password:
@@ -139,7 +97,7 @@ def _write(args, path):
         entry = {"id": uuid4().hex, "folder": "", "username": ""}
         _fields(entry, args)
         entry["password"] = (
-            _generated_password(args.generate)
+            generate_password(args.generate)
             if args.generate is not None
             else _new_secret("Entry password: ")
         )
@@ -154,34 +112,27 @@ def _write(args, path):
         else:
             _fields(entry, args)
             if args.generate is not None:
-                entry["password"] = _generated_password(args.generate)
+                entry["password"] = generate_password(args.generate)
             elif args.change_password:
                 entry["password"] = _new_secret("New entry password: ")
     save_vault(path, data, password)
     print(f"{args.command.capitalize()} successful. Entry ID: {entry['id']}")
 
 
-def _vault_path(path):
-    path = path.resolve()
-    if path.suffix != ".vault":
-        raise VaultError("Vault files must use the .vault extension.")
-    return path
-
-
 def _transfer(args, path):
-    backup = _vault_path(args.backup_file)
+    backup = vault_path(args.backup_file)
     if backup == path:
         raise VaultError("Vault and backup must use different files.")
 
     restoring = args.command == "restore"
     source, target = (backup, path) if restoring else (path, backup)
-    with _write_lock(target):
+    with write_lock(target):
         exists = target.exists() or target.is_symlink()
         if exists and not restoring:
             raise VaultError("Backup file already exists.")
         blob = read_vault_bytes(source)
         prompt = "Backup master password: " if restoring else "Master password: "
-        _entries(decrypt_vault(blob, _secret(prompt)))
+        vault_entries(decrypt_vault(blob, _secret(prompt)))
         if restoring and exists:
             if input("Replace the current vault with this backup? [y/N] ").strip().lower() != "y":
                 print("Restore cancelled.")
@@ -228,13 +179,13 @@ def run(argv):
     args = parser.parse_args(argv)
     try:
         # Resolve aliases so concurrent invocations use the same lock path.
-        path = _vault_path(args.file)
+        path = vault_path(args.file)
         if args.command in ("list", "show"):
             _read(args, path)
         elif args.command in ("backup", "restore"):
             _transfer(args, path)
         else:
-            with _write_lock(path):
+            with write_lock(path):
                 _write(args, path)
     except GetPassWarning:
         parser.exit(1, "Error: A terminal with hidden password input is required.\n")

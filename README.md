@@ -104,3 +104,15 @@ Enter the current master password, then enter the new one twice. The vault is re
 ```
 
 The backup command verifies the vault and saves a byte-for-byte encrypted copy to a new file. It refuses to overwrite an existing backup. Restore verifies the backup using its master password. Restoring to an existing vault requires confirmation and replaces the whole vault. After restoring, unlock the resulting vault with the backup's master password.
+
+## Open the Windows desktop interface
+
+From PowerShell in the project folder, launch the desktop window:
+
+```powershell
+.\.venv\Scripts\python.exe -m vault.desktop
+```
+
+Choose **Open vault**, select an existing practice file such as `practice.vault`, and enter its fictional master password. If you need a new file, create it with the CLI's `init` command first.
+
+Use the **Folder** selector and **Search** together to narrow the list. Search matches titles, folder names, and usernames. Use **New entry** or **Edit selected** to open the form, then choose **Save entry** to write your changes to the encrypted vault. **Generate** fills the masked password field using the length in the form. Choose **Lock** to close the vault and clear the list. If a CLI command changes the file while it is open, reopen it before saving in the desktop window.
