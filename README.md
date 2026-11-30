@@ -78,3 +78,29 @@ $id = '<entry ID>'
 - Deletion requires confirmation. The `init` command refuses to overwrite an existing vault.
 - `--file` comes before the command and accepts paths ending in `.vault`. If omitted, commands use `demo.vault`. Running `python -m vault` without arguments still runs the temporary phase-one demo.
 - CLI writes use a sibling `.vault.lock` file. If a process exits unexpectedly and leaves a lock behind, remove that lock only after checking that no command is still writing to its vault.
+
+## Generate an entry password
+
+Add `--generate` when creating or editing an entry. The default length is 24 characters. Supply a length from 16 to 128 to override it. The generator uses Python's `secrets` module and draws from letters, digits, and symbols. The CLI saves the result directly to the encrypted vault and displays it only when you explicitly use `show --reveal`.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -m vault --file practice.vault add --title 'Demo Course' --folder 'Online Courses' --generate 32
+```
+
+## Change the master password
+
+```powershell
+& $python -m vault --file practice.vault change-master-password
+```
+
+Enter the current master password, then enter the new one twice. The vault is re-encrypted before the file is replaced. Existing backup files still require the master password used when they were created.
+
+## Back up and restore
+
+```powershell
+& $python -m vault --file practice.vault backup practice-backup.vault
+& $python -m vault --file restored-practice.vault restore practice-backup.vault
+```
+
+The backup command verifies the vault and saves a byte-for-byte encrypted copy to a new file. It refuses to overwrite an existing backup. Restore verifies the backup using its master password. Restoring to an existing vault requires confirmation and replaces the whole vault. After restoring, unlock the resulting vault with the backup's master password.

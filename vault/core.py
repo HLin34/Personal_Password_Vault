@@ -76,8 +76,12 @@ def decrypt_vault(blob: bytes, password: str) -> dict:
 
 
 def save_vault(path: Path, data: dict, password: str) -> None:
-    """Write encrypted bytes and replace the destination only after flushing."""
-    blob = encrypt_vault(data, password)
+    """Encrypt data and atomically save it."""
+    write_vault_bytes(path, encrypt_vault(data, password))
+
+
+def write_vault_bytes(path: Path, blob: bytes) -> None:
+    """Write previously encrypted bytes and replace the destination after flushing."""
     temporary_path = None
     try:
         with NamedTemporaryFile(
@@ -93,8 +97,12 @@ def save_vault(path: Path, data: dict, password: str) -> None:
             temporary_path.unlink(missing_ok=True)
 
 
-def load_vault(path: Path, password: str) -> dict:
+def read_vault_bytes(path: Path) -> bytes:
     """Read up to the supported file size plus one byte to detect oversize files."""
     with path.open("rb") as file:
-        blob = file.read(MAX_FILE_SIZE + 1)
-    return decrypt_vault(blob, password)
+        return file.read(MAX_FILE_SIZE + 1)
+
+
+def load_vault(path: Path, password: str) -> dict:
+    """Read and authenticate a vault file."""
+    return decrypt_vault(read_vault_bytes(path), password)

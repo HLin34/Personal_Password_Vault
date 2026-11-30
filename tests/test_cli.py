@@ -3,7 +3,7 @@ import json
 import pytest
 
 from vault import cli
-from vault.core import load_vault, save_vault
+from vault.core import VaultError, load_vault, save_vault
 
 MASTER = "fictional-master"
 ENTRY_PASSWORD = "fictional-entry"
@@ -91,3 +91,86 @@ def test_legacy_entries_can_be_edited(invoke):
         "id": "legacy-1", "title": "Demo", "folder": "Bank",
         "username": "fake", "password": ENTRY_PASSWORD,
     }
+
+def test_generate_on_add_and_edit_without_printing_password(invoke, capsys, monkeypatch):
+    path, command = invoke
+    monkeypatch.setattr(cli.secrets, "choice", lambda alphabet: alphabet[0])
+    command("init", secrets=(MASTER, MASTER))
+    command("add", "--title", "Demo", "--generate")
+    entry = load_vault(path, MASTER)["entries"][0]
+    assert entry["password"] == "a" * 24
+    assert entry["password"] not in capsys.readouterr().out
+
+    command("edit", entry["id"], "--generate", "32")
+    assert load_vault(path, MASTER)["entries"][0]["password"] == "a" * 32
+    assert "a" * 32 not in capsys.readouterr().out
+    before = path.read_bytes()
+    with pytest.raises(SystemExit) as error:
+        command("edit", entry["id"], "--generate", "15", secrets=())
+    assert error.value.code == 2
+    assert path.read_bytes() == before
+
+
+def test_master_password_rotation_preserves_entries(invoke):
+    path, command = invoke
+    data = {"entries": [{"id": "demo", "title": "Demo", "folder": "",
+                         "username": "", "password": ENTRY_PASSWORD}]}
+    save_vault(path, data, MASTER)
+    replacement = "another-fictional-master"
+    command("change-master-password", secrets=(MASTER, replacement, replacement))
+    assert load_vault(path, replacement) == data
+    with pytest.raises(VaultError, match="Wrong master password"):
+        load_vault(path, MASTER)
+
+
+def test_failed_rotation_preserves_original_vault(invoke, monkeypatch):
+    path, command = invoke
+    command("init", secrets=(MASTER, MASTER))
+    original = path.read_bytes()
+
+    def fail_replace(self, target):
+        raise PermissionError("Simulated file lock")
+
+    monkeypatch.setattr(type(path), "replace", fail_replace)
+    with pytest.raises(SystemExit) as error:
+        command("change-master-password", secrets=(MASTER, "new-fake", "new-fake"))
+    assert error.value.code == 1
+    assert path.read_bytes() == original
+    assert load_vault(path, MASTER) == {"entries": []}
+
+
+def test_backup_and_restore(invoke, monkeypatch):
+    path, command = invoke
+    backup = path.with_name("backup.vault")
+    command("init", secrets=(MASTER, MASTER))
+    original = path.read_bytes()
+    command("backup", str(backup))
+    assert backup.read_bytes() == original
+
+    with pytest.raises(SystemExit) as error:
+        command("backup", str(backup), secrets=())
+    assert error.value.code == 1
+    assert backup.read_bytes() == original
+
+    command("add", "--title", "Demo", "--generate")
+    changed = path.read_bytes()
+    with pytest.raises(SystemExit) as error:
+        command("restore", str(backup), secrets=("wrong-fake-master",))
+    assert error.value.code == 1
+    assert path.read_bytes() == changed
+
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    command("restore", str(backup))
+    assert path.read_bytes() == changed
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    command("restore", str(backup))
+    assert path.read_bytes() == original
+    assert load_vault(path, MASTER) == {"entries": []}
+
+
+def test_restore_into_new_file(invoke):
+    path, command = invoke
+    backup = path.with_name("backup.vault")
+    save_vault(backup, {"entries": []}, MASTER)
+    command("restore", str(backup))
+    assert path.read_bytes() == backup.read_bytes()
